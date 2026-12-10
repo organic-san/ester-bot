@@ -135,8 +135,7 @@ client.on(Discord.Events.MessageCreate, async msg => {
     // 等級更新
     const guildUser = await guildData.getUser(msg.author.id);
     if(!guildUser) return;
-    guildUser.addexp(textCommand.expAddFormula(), msg.channel);
-    guildUser.increaseMsg();
+    guildUser.addexp(textCommand.expAddFormula(), msg.channel, true, false, true);
     guildUser.update();
     console.log("訊息接收");
 });

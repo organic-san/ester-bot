@@ -210,11 +210,13 @@ module.exports = class User {
      * @param {Discord.Channel} channel - 訊息所在的頻道
      * @param {boolean} isNewMessage - 是否為新訊息
      * @param {boolean} isSkipTimeCheck - 是否跳過冷卻檢查
+     * @param {boolean} shouldIncreaseMsg - 是否一併累計訊息數
      * @returns {Promise<void>}
      */
-    async addexp(expIncrease, channel, isNewMessage, isSkipTimeCheck) {
+    async addexp(expIncrease, channel, isNewMessage, isSkipTimeCheck, shouldIncreaseMsg) {
         isSkipTimeCheck ??= false;
         isNewMessage ??= true;
+        shouldIncreaseMsg ??= false;
         const { levelsReact, levelsReactChannel, "levels": isLevelsOpen } = db.prepare(`
             SELECT levelsReact, levelsReactChannel, levels
             FROM ${process.env.MAINTABLE} 
@@ -222,7 +224,10 @@ module.exports = class User {
         `).get(this.#guildId);
 
         // 沒有開啟等級系統的情況
-        if (!isLevelsOpen) return;
+        if (!isLevelsOpen) {
+            if (shouldIncreaseMsg) this.increaseMsg();
+            return;
+        }
 
         let { "DM": dm, exp, levels } = db.prepare(`
             SELECT DM, exp, levels
@@ -231,7 +236,8 @@ module.exports = class User {
         `).get(this.#databaseId);
 
         // 超過冷卻的情況
-        if (Date.now() - this.#lastMessageTime > messageCooldown * 1000 || isSkipTimeCheck) exp += expIncrease;
+        const canGainExp = Date.now() - this.#lastMessageTime > messageCooldown * 1000 || isSkipTimeCheck;
+        if (canGainExp) exp += expIncrease;
 
         if (isNewMessage) {
             this.#lastMessageTime = Date.now();
@@ -241,9 +247,17 @@ module.exports = class User {
             levels++;
         }
         const isLevelUp = levels > oldLevels;
+        const expChanged = (canGainExp && expIncrease !== 0) || isLevelUp;
 
-        db.prepare(`UPDATE ${this.#DBName} SET exp = ?, levels = ? WHERE id = ?`)
-            .run(exp, levels, this.#databaseId);
+        if (expChanged && shouldIncreaseMsg) {
+            db.prepare(`UPDATE ${this.#DBName} SET exp = ?, levels = ?, msgs = msgs + 1 WHERE id = ?`)
+                .run(exp, levels, this.#databaseId);
+        } else if (expChanged) {
+            db.prepare(`UPDATE ${this.#DBName} SET exp = ?, levels = ? WHERE id = ?`)
+                .run(exp, levels, this.#databaseId);
+        } else if (shouldIncreaseMsg) {
+            this.increaseMsg();
+        }
 
         const ruleVersion = User.getLevelRoleVersion(this.#guildId);
 

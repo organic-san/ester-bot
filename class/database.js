@@ -14,6 +14,8 @@ class DB {
     constructor() {
         if (!DB.#instance) {
             DB.#instance = new Database(process.env.DATABASE_URL);
+            DB.#instance.pragma('journal_mode = WAL');
+            DB.#instance.pragma('synchronous = NORMAL');
         }
 
         return DB.#instance;

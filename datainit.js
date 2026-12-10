@@ -30,6 +30,7 @@ if (isReset && fs.existsSync(process.env.DATABASE_URL)) {
 }
 
 const db = new Database(process.env.DATABASE_URL);
+db.pragma('journal_mode = WAL');
 
 /**
  * 確保指定資料表包含特定欄位（供舊資料庫升級使用）
@@ -84,6 +85,16 @@ db.prepare(`
     levels INTEGER,
     FOREIGN KEY (guildId) REFERENCES ${process.env.MAINTABLE}(id)
     )
+`).run();
+
+db.prepare(`
+    CREATE INDEX IF NOT EXISTS idx_user_guild_exp
+    ON ${process.env.USERTABLE} (guildId, exp DESC)
+`).run();
+
+db.prepare(`
+    CREATE INDEX IF NOT EXISTS idx_user_userid
+    ON ${process.env.USERTABLE} (userId)
 `).run();
 
 db.prepare(`
