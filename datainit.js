@@ -3,6 +3,21 @@ const path = require('path');
 require('dotenv').config();
 const Database = require('better-sqlite3');
 
+const requiredEnvVars = [
+    'DATABASE_URL',
+    'MAINTABLE',
+    'USERTABLE',
+    'REACTIONTABLE',
+    'TIMERTABLE',
+    'LEVELROLETABLE',
+    'RECORDTABLE'
+];
+const missingEnvVars = requiredEnvVars.filter(key => !process.env[key] || !process.env[key].trim());
+if (missingEnvVars.length > 0) {
+    console.error(`初始化中止：.env 缺少必要環境變數：${missingEnvVars.join(', ')}`);
+    process.exit(1);
+}
+
 const dbDir = path.dirname(process.env.DATABASE_URL);
 if (dbDir && dbDir !== '.') {
     fs.mkdirSync(dbDir, { recursive: true });
