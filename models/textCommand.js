@@ -241,10 +241,10 @@ DCAccess.on(Discord.Events.MessageCreate,
                             break;
 
                         case 'dbupdate':
-                            exec('node dataupdate.js', (error, stdout, stderr) => {
+                            exec('node datainit.js', (error, stdout, stderr) => {
                                 if (error) {
-                                    console.error(`執行 dataupdate.js 時發生錯誤: ${error.message}`);
-                                    msg.channel.send(`執行 dataupdate.js 時發生錯誤: ${error.message}`);
+                                    console.error(`執行 datainit.js 時發生錯誤: ${error.message}`);
+                                    msg.channel.send(`執行 datainit.js 時發生錯誤: ${error.message}`);
                                     return;
                                 }
                                 if (stderr) {

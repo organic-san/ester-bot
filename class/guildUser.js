@@ -8,6 +8,8 @@ require('dotenv').config();
 const db = DB.getConnection();
 
 module.exports = class User {
+    static #levelRoleVersions = new Map();
+
     /**
      * @type GuildData
      */
@@ -16,6 +18,19 @@ module.exports = class User {
     #userTag;
     #lastMessageTime = 0;
     #lastTagChangeTime = 0;
+    #checkedLevelRoleVersion = -1;
+
+    static getLevelRoleVersion(guildId) {
+        return User.#levelRoleVersions.get(guildId) ?? 0;
+    }
+
+    static bumpLevelRoleVersion(guildId) {
+        User.#levelRoleVersions.set(guildId, User.getLevelRoleVersion(guildId) + 1);
+    }
+
+    static clearLevelRoleVersion(guildId) {
+        User.#levelRoleVersions.delete(guildId);
+    }
 
     /**
      * 
@@ -119,6 +134,77 @@ module.exports = class User {
     }
 
     /**
+     * 根據目前等級賦予符合條件的身分組（累加模式）
+     * @param {number} currentLevel
+     * @returns {Promise<Discord.Role[]>}
+     */
+    async #grantLevelRoles(currentLevel) {
+        try {
+            const rows = db.prepare(
+                `SELECT roleId FROM ${process.env.LEVELROLETABLE} WHERE guildId = ? AND level <= ? ORDER BY level ASC, id ASC`
+            ).all(this.#guildId, currentLevel);
+            if (!rows || rows.length === 0) return [];
+
+            const guild = DCAccess.getGuild(this.#guildId);
+            if (!guild) return [];
+
+            const botMember = guild.members.me;
+            if (!botMember || !botMember.permissions.has(Discord.PermissionsBitField.Flags.ManageRoles)) return [];
+
+            const member = guild.members.cache.get(this.#userId)
+                ?? await guild.members.fetch(this.#userId).catch(() => null);
+            if (!member) return [];
+
+            const uniqueRoleIds = [...new Set(rows.map(r => r.roleId))];
+            const rolesToAdd = [];
+            for (const roleId of uniqueRoleIds) {
+                const role = guild.roles.cache.get(roleId)
+                    ?? await guild.roles.fetch(roleId).catch(() => null);
+                if (!role || role.id === guild.id || role.managed || !role.editable) continue;
+                if (member.roles.cache.has(role.id)) continue;
+                rolesToAdd.push(role);
+            }
+
+            if (rolesToAdd.length === 0) return [];
+
+            try {
+                await member.roles.add(rolesToAdd, `達到等級 ${currentLevel}`);
+                return rolesToAdd;
+            } catch {
+                const granted = [];
+                for (const role of rolesToAdd) {
+                    try {
+                        await member.roles.add(role, `達到等級 ${currentLevel}`);
+                        granted.push(role);
+                    } catch { }
+                }
+                return granted;
+            }
+        } catch {
+            return [];
+        }
+    }
+
+    /**
+     * 依目前等級補發尚未持有的等級身分組（供主動同步或被動補發使用）
+     * @returns {Promise<Discord.Role[]>}
+     */
+    async syncLevelRoles() {
+        const { "levels": isLevelsOpen } = db.prepare(`
+            SELECT levels
+            FROM ${process.env.MAINTABLE}
+            WHERE id = ?
+        `).get(this.#guildId);
+        if (!isLevelsOpen) return [];
+
+        const currentLevel = this.getLevel();
+        if (currentLevel <= 0) return [];
+
+        this.#checkedLevelRoleVersion = User.getLevelRoleVersion(this.#guildId);
+        return await this.#grantLevelRoles(currentLevel);
+    }
+
+    /**
      * 增加經驗值
      * @param {number} expIncrease - 增加的經驗值
      * @param {Discord.Channel} channel - 訊息所在的頻道
@@ -126,7 +212,7 @@ module.exports = class User {
      * @param {boolean} isSkipTimeCheck - 是否跳過冷卻檢查
      * @returns {Promise<void>}
      */
-    addexp(expIncrease, channel, isNewMessage, isSkipTimeCheck) {
+    async addexp(expIncrease, channel, isNewMessage, isSkipTimeCheck) {
         isSkipTimeCheck ??= false;
         isNewMessage ??= true;
         const { levelsReact, levelsReactChannel, "levels": isLevelsOpen } = db.prepare(`
@@ -150,25 +236,51 @@ module.exports = class User {
         if (isNewMessage) {
             this.#lastMessageTime = Date.now();
         }
-        const isLevelUp = (exp >= (levelUpCalc(levels)) * avgLevelPoint);
-        if (isLevelUp) levels++;
+        const oldLevels = levels;
+        while (exp >= (levelUpCalc(levels)) * avgLevelPoint) {
+            levels++;
+        }
+        const isLevelUp = levels > oldLevels;
 
         db.prepare(`UPDATE ${this.#DBName} SET exp = ?, levels = ? WHERE id = ?`)
             .run(exp, levels, this.#databaseId);
 
-        // 沒有升等的情況
-        if (!isLevelUp) return;
+        const ruleVersion = User.getLevelRoleVersion(this.#guildId);
+
+        // 沒有升等的情況：若等級身分組規則有變動或尚未檢查過，執行一次被動補發
+        if (!isLevelUp) {
+            if (levels > 0 && this.#checkedLevelRoleVersion !== ruleVersion) {
+                this.#checkedLevelRoleVersion = ruleVersion;
+                await this.#grantLevelRoles(levels);
+            }
+            return;
+        }
+
+        this.#checkedLevelRoleVersion = ruleVersion;
+        const grantedRoles = await this.#grantLevelRoles(levels);
+        const roleMentionText = grantedRoles.length > 0
+            ? `\n🎉 獲得身分組：${grantedRoles.map(r => `<@&${r.id}>`).join('、')}`
+            : '';
+        const roleNameText = grantedRoles.length > 0
+            ? `\n🎉 獲得身分組：${grantedRoles.map(r => `**${r.name}**`).join('、')}`
+            : '';
 
         //發送升等訊息
         switch (levelsReact) {
             case "MessageChannel":
-                channel.send(`<@${this.#userId}> 升級到 **${levels}** 等了！`).catch(() => { });
+                channel.send({
+                    content: `<@${this.#userId}> 升級到 **${levels}** 等了！${roleMentionText}`,
+                    allowedMentions: { users: [this.#userId], roles: [] }
+                }).catch(() => { });
                 break;
 
             case "SpecifyChannel":
                 if (levelsReactChannel) {
                     const ch = DCAccess.getChannel(levelsReactChannel);
-                    ch?.send(`<@${this.#userId}> 升級到 **${levels}** 等了！`).catch(() => { });
+                    ch?.send({
+                        content: `<@${this.#userId}> 升級到 **${levels}** 等了！${roleMentionText}`,
+                        allowedMentions: { users: [this.#userId], roles: [] }
+                    }).catch(() => { });
                 }
                 break;
 
@@ -176,11 +288,11 @@ module.exports = class User {
                 if (dm) {
                     (async () => {
                         const user = await DCAccess.getUser(this.#userId);
-                        user.send(`您在 **${channel.guild.name}** 的等級提升到 **${levels}** 等了！`).catch(() => { })
+                        user.send(`您在 **${channel.guild.name}** 的等級提升到 **${levels}** 等了！${roleNameText}`).catch(() => { })
                         if (levels === 1) {
                             user.send(`在 **${channel.guild.name}** 輸入 \`/levels no-dm\` 可以關閉該伺服器的私訊升等訊息。`).catch(() => { })
                         }
-                    })();
+                    })().catch(() => { });
                 }
                 break;
 

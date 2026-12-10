@@ -27,9 +27,9 @@ DCAccess.on(Discord.Events.InteractionCreate,
             return interaction.reply({ content: "我不能在這裡說話!", ephemeral: true });
 
         // 控制台紀錄
-        let commandName = "";
-        if (!!interaction.options.getSubcommand(false)) commandName = interaction.commandName + "/" + interaction.options.getSubcommand(false);
-        else commandName = interaction.commandName;
+        const subcommandGroup = interaction.options.getSubcommandGroup(false);
+        const subcommand = interaction.options.getSubcommand(false);
+        const commandName = [interaction.commandName, subcommandGroup, subcommand].filter(Boolean).join('/');
         console.log("斜線指令觸發: " + commandName + ", id: " + interaction.commandId + ", 伺服器: " + interaction.guild.name)
 
         // 讀取指令ID，過濾無法執行(沒有檔案)的指令

@@ -13,8 +13,11 @@ const db = DB.getConnection();
 const USER_CACHE_TTL = 60 * 60 * 1000; // 1hr
 const USER_CACHE_CLEANUP_INTERVAL = 10 * 60 * 1000; // 10min
 const UPDATE_THROTTLE = 5 * 60 * 1000; // update() 節流: 每 5 分鐘最多寫入一次
+const MAX_LEVEL_ROLES = 3; // 每個伺服器等級身分組規則上限
 
 module.exports = class GuildData {
+    static MAX_LEVEL_ROLES = MAX_LEVEL_ROLES;
+
     #guildId;
     /**
      * @type Map<string, { user: User, lastAccess: number }>
@@ -91,6 +94,10 @@ module.exports = class GuildData {
         return this.#guildId;
     }
 
+    get maxLevelRoles() {
+        return MAX_LEVEL_ROLES;
+    }
+
     // 表情符號相關
 
     getEmojiTrans() {
@@ -148,6 +155,85 @@ module.exports = class GuildData {
      */
     getLevelsUserList() {
         return db.prepare(`SELECT userId as id, exp, levels, RANK() OVER (ORDER BY exp DESC) AS rank FROM ${this.#DBName} WHERE guildId = ?`).all(this.#guildId);
+    }
+
+    // 等級身分組相關
+
+    /**
+     * 取得伺服器所有等級身分組規則
+     * @returns {Array<{id: number, level: number, roleId: string}>}
+     */
+    getLevelRoles() {
+        return db.prepare(`SELECT id, level, roleId FROM ${process.env.LEVELROLETABLE} WHERE guildId = ? ORDER BY level ASC, id ASC`).all(this.#guildId);
+    }
+
+    /**
+     * 取得達到指定等級（含以下）可獲得的身分組規則
+     * @param {number} level
+     * @returns {Array<{id: number, level: number, roleId: string}>}
+     */
+    getLevelRolesUpTo(level) {
+        return db.prepare(`SELECT id, level, roleId FROM ${process.env.LEVELROLETABLE} WHERE guildId = ? AND level <= ? ORDER BY level ASC, id ASC`).all(this.#guildId, level);
+    }
+
+    /**
+     * 依規則 ID 取得單筆等級身分組規則
+     * @param {number} id
+     * @returns {{id: number, level: number, roleId: string} | undefined}
+     */
+    getLevelRoleById(id) {
+        return db.prepare(`SELECT id, level, roleId FROM ${process.env.LEVELROLETABLE} WHERE guildId = ? AND id = ?`).get(this.#guildId, id);
+    }
+
+    /**
+     * 取得伺服器目前的等級身分組規則數量
+     * @returns {number}
+     */
+    getLevelRoleCount() {
+        return db.prepare(`SELECT COUNT(*) as count FROM ${process.env.LEVELROLETABLE} WHERE guildId = ?`).get(this.#guildId).count;
+    }
+
+    /**
+     * 檢查指定的等級與身分組規則是否已存在
+     * @param {number} level
+     * @param {string} roleId
+     * @returns {boolean}
+     */
+    isLevelRoleExist(level, roleId) {
+        return db.prepare(`SELECT COUNT(*) as count FROM ${process.env.LEVELROLETABLE} WHERE guildId = ? AND level = ? AND roleId = ?`).get(this.#guildId, level, roleId).count > 0;
+    }
+
+    /**
+     * 新增等級身分組規則
+     * @param {number} level
+     * @param {string} roleId
+     * @returns {number | bigint}
+     */
+    addLevelRole(level, roleId) {
+        const result = db.prepare(`INSERT INTO ${process.env.LEVELROLETABLE} (guildId, level, roleId) VALUES (?, ?, ?)`).run(this.#guildId, level, roleId);
+        User.bumpLevelRoleVersion(this.#guildId);
+        return result.lastInsertRowid;
+    }
+
+    /**
+     * 移除指定 ID 的等級身分組規則
+     * @param {number} id
+     * @returns {boolean}
+     */
+    removeLevelRole(id) {
+        const result = db.prepare(`DELETE FROM ${process.env.LEVELROLETABLE} WHERE guildId = ? AND id = ?`).run(this.#guildId, id);
+        if (result.changes > 0) {
+            User.bumpLevelRoleVersion(this.#guildId);
+        }
+        return result.changes > 0;
+    }
+
+    /**
+     * 清除伺服器所有等級身分組規則
+     */
+    clearLevelRoles() {
+        db.prepare(`DELETE FROM ${process.env.LEVELROLETABLE} WHERE guildId = ?`).run(this.#guildId);
+        User.bumpLevelRoleVersion(this.#guildId);
     }
 
     // 歡迎/送別訊息相關
@@ -439,6 +525,7 @@ module.exports = class GuildData {
             this.#userCleanupTimer = null;
         }
         this.#userList.clear();
+        User.clearLevelRoleVersion(this.#guildId);
 
         const { count, name } = db.prepare(`SELECT COUNT(*) as count, name FROM ${process.env.MAINTABLE} WHERE id = ?`).get(this.#guildId);
         if (count === 0) return;
@@ -450,6 +537,11 @@ module.exports = class GuildData {
 
         db.prepare(`
             DELETE FROM ${process.env.REACTIONTABLE}
+            WHERE guildId = ?
+        `).run(this.#guildId);
+
+        db.prepare(`
+            DELETE FROM ${process.env.LEVELROLETABLE}
             WHERE guildId = ?
         `).run(this.#guildId);
 

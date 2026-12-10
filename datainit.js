@@ -1,13 +1,35 @@
 const fs = require('fs');
+const path = require('path');
 require('dotenv').config();
 const Database = require('better-sqlite3');
 
-if (fs.existsSync(process.env.DATABASE_URL)) {
+const dbDir = path.dirname(process.env.DATABASE_URL);
+if (dbDir && dbDir !== '.') {
+    fs.mkdirSync(dbDir, { recursive: true });
+}
+
+const isReset = process.argv.includes('--reset');
+if (isReset && fs.existsSync(process.env.DATABASE_URL)) {
     fs.unlinkSync(process.env.DATABASE_URL);
+    console.log('已清除舊資料庫，重新初始化...');
 }
 
 const db = new Database(process.env.DATABASE_URL);
-const { localISOTimeNow } = require("./class/textModule.js");
+
+/**
+ * 確保指定資料表包含特定欄位（供舊資料庫升級使用）
+ * @param {Database.Database} database
+ * @param {string} tableName
+ * @param {string} columnName
+ * @param {string} columnDef
+ */
+function ensureColumn(database, tableName, columnName, columnDef) {
+    const columns = database.prepare(`PRAGMA table_info(${tableName})`).all();
+    if (!columns.some(col => col.name === columnName)) {
+        database.prepare(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`).run();
+        console.log(`已新增欄位 ${tableName}.${columnName}`);
+    }
+}
 
 // ====================================================================================================
 // table creation
@@ -70,6 +92,22 @@ db.prepare(`
     )
 `).run();
 
+db.prepare(`
+    CREATE TABLE IF NOT EXISTS ${process.env.LEVELROLETABLE} (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        guildId TEXT NOT NULL,
+        level INTEGER NOT NULL CHECK (level >= 1),
+        roleId TEXT NOT NULL,
+        UNIQUE(guildId, level, roleId),
+        FOREIGN KEY (guildId) REFERENCES ${process.env.MAINTABLE}(id)
+    )
+`).run();
+
+db.prepare(`
+    CREATE INDEX IF NOT EXISTS idx_level_role_guild_level
+    ON ${process.env.LEVELROLETABLE} (guildId, level)
+`).run();
+
 // ====================================================================================================
 // Record table
 
@@ -80,6 +118,10 @@ db.prepare(`
     ConfigValue INT
     )
 `).run();
+
+const recordInsert = db.prepare(
+    `INSERT OR IGNORE INTO ${process.env.RECORDTABLE} (ConfigKey, ConfigValue) VALUES (?, ?)`
+);
 
 recordInsert.run('messageCount', 0);
 recordInsert.run('interactionCount', 0);
@@ -123,4 +165,5 @@ recordInsert.run('wordle_win_4try', 0);              // 4次猜中
 recordInsert.run('wordle_win_5try', 0);              // 5次猜中
 recordInsert.run('wordle_win_6try', 0);              // 6次猜中
 
+console.log('資料庫初始化 / 更新完成');
 db.close();
