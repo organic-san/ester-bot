@@ -157,17 +157,13 @@ client.on(Discord.Events.GuildMemberAdd, async member => {
     guild.sendWelcomeMessage(user);
 });
 
-client.on(Discord.Events.GuildMemberRemove, async member => {
+client.on(Discord.Events.GuildMemberRemove, member => {
     if (!isready) return;
     Record.increase("user_leave");
     if (member.id === client.user.id) return;
     Stats.track(member.guild.id, 'activity', 'member-leave');
 
-    const guild = guildDataMap.get(member.guild.id);
-    const user = (await guild?.getUser(member.id));
-    if (!user) return;
-
-    guild.sendLeaveMessage(user);
+    guildDataMap.get(member.guild.id)?.sendLeaveMessage(member.user);
 });
 //#endregion
 
@@ -198,12 +194,16 @@ client.on(Discord.Events.GuildDelete, guild => {
 });
 //#endregion
 
-process.on('unhandledRejection', error => {
+const reportError = (error) => {
     // if(`${error}`.includes("ConnectTimeoutError")) return;
-    console.error('Unhandled promise rejection:', error);
+    console.error('Unhandled error:', error);
     const errmsg = textCommand.createErrorLog(error);
     DCAccess.log(`<@${process.env.OWNER1ID}>，發生不可控制的錯誤: ` + error, errmsg);
-});
+};
+
+process.on('unhandledRejection', reportError);
+// 事件處理函式拋出的錯誤會轉為 client 的 error 事件，沒有監聽時會直接結束程式
+client.on(Discord.Events.Error, reportError);
 
 // close
 const shotdown = (signal) => {

@@ -10,7 +10,7 @@ require('dotenv').config();
  *   config   設定: 調整機器人在伺服器內的行為，例如 earthquake、levels/open
  *   use      使用: 成員主動使用功能，例如 timer/set、levels/rank
  *   trigger  觸發: 設定完成後由機器人自動執行，例如歡迎訊息、關鍵字回覆、計時器到期
- *   error    執行失敗的指令
+ *   error    執行失敗的指令，或開啟後送不出去的訊息
  *   activity 伺服器本身的活動，例如訊息數、發言人數
  *   enabled  當天各功能開啟中的伺服器數
  *

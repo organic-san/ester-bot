@@ -30,6 +30,8 @@ module.exports = {
                 Discord.GatewayIntentBits.DirectMessages,
                 Discord.GatewayIntentBits.GuildMessageReactions
             ],
+            // 沒有這項設定時，不在快取中的成員離開不會觸發 GuildMemberRemove
+            partials: [Discord.Partials.GuildMember],
             makeCache: Discord.Options.cacheWithLimits({
                 MessageManager: 50,
                 GuildMemberManager: {
@@ -143,6 +145,8 @@ module.exports = {
         if (!client) throw new Error("DiscordAcccess.log Error: client not set.");
         if(!msg) return;
         console.log(msg);
+        // 日誌發送失敗只輸出到主控台，避免再次觸發錯誤回報而形成迴圈
+        const onSendError = (error) => console.log('日誌發送失敗:', error);
         try {
             const channel = client.channels.cache.get(process.env.CHECK_CH_ID);
             if (!channel) return;
@@ -151,10 +155,10 @@ module.exports = {
                 channel.send({
                     content: msg,
                     files: [atc]
-                });
+                }).catch(onSendError);
             }
             else
-                channel.send(msg);
+                channel.send(msg).catch(onSendError);
         } catch (error) {
             console.log(error);
         }

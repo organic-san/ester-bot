@@ -408,10 +408,11 @@ module.exports = class GuildData {
     }
 
     /**
-     * 
-     * @param {User} user
+     * 送別訊息開啟時，發送一則訊息並記錄結果
+     * @param {Discord.User} user
+     * @returns {Promise<void>}
      */
-    sendLeaveMessage(user) {
+    async sendLeaveMessage(user) {
         const { leaveMessage, leaveMessageContent, leaveChannel } = db.prepare(`
             SELECT leaveMessage, leaveMessageContent, leaveChannel 
             FROM ${process.env.MAINTABLE} 
@@ -419,24 +420,30 @@ module.exports = class GuildData {
         `).get(this.#guildId);
         if (!leaveMessage) return;
 
-        let channel = DCAccess.getChannel(leaveChannel);
-        if (!channel) {
-            channel = DCAccess.getGuild(this.#guildId).systemChannel;
-            if (!channel) return;
-        }
-        if (!DCAccess.permissionsCheck(channel, Discord.PermissionsBitField.Flags.SendMessages) ||
-            !DCAccess.permissionsCheck(channel, Discord.PermissionsBitField.Flags.ViewChannel)) return;
-
         const guild = DCAccess.getGuild(this.#guildId);
-        Stats.track(this.#guildId, 'trigger', 'leave-message');
-        if (!leaveMessageContent) return channel.send(`**${user.tag}** 已遠離我們而去。`);
-        const msg = leaveMessageContent
+        const channel = DCAccess.getChannel(leaveChannel) ?? guild.systemChannel;
+        const isSendable = channel?.isTextBased() &&
+            DCAccess.permissionsCheck(channel, Discord.PermissionsBitField.Flags.SendMessages) &&
+            DCAccess.permissionsCheck(channel, Discord.PermissionsBitField.Flags.ViewChannel);
+        if (!isSendable) {
+            Stats.track(this.#guildId, 'error', 'leave-message');
+            return;
+        }
+
+        const msg = (leaveMessageContent || '<user> 已遠離我們而去。')
             .replace(/<user>/g, `**${user.tag}**`)
             .replace(/<server>/g, `**${guild.name}**`)
             .replace(/<member_count>/g, `**${guild.memberCount}**`);
-        channel.send(msg);
-
-        DCAccess.log(`送別訊息: ${guild.name} (${guild.id}) - ${user.tag} (${user.id})`);
+        const target = `${guild.name} (${guild.id}) - ${user.tag} (${user.id})`;
+        try {
+            await channel.send(msg);
+        } catch (err) {
+            Stats.track(this.#guildId, 'error', 'leave-message');
+            DCAccess.log(`送別訊息發送失敗: ${target}: ${err.message}`);
+            return;
+        }
+        Stats.track(this.#guildId, 'trigger', 'leave-message');
+        DCAccess.log(`送別訊息: ${target}`);
     }
 
     // 自動回覆相關

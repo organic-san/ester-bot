@@ -103,7 +103,7 @@ module.exports = function createUsageReport({ days, isExternalOnly }) {
 
     const errors = metrics.filter(row => row.kind === 'error');
     if (errors.length > 0) {
-        lines.push(`\n**指令失敗** ${errors.slice(0, TOP_COUNT).map(row => `\`${row.metric}\` ${row.count}`).join('、')}`);
+        lines.push(`\n**執行失敗** ${errors.slice(0, TOP_COUNT).map(row => `\`${row.metric}\` ${row.count}`).join('、')}`);
     }
     if (enabled.length > 0 && !isExternalOnly) {
         lines.push(`\n**開啟中的伺服器數**（近 ${Stats.ACTIVE_DAYS} 天有動靜）\n` +
