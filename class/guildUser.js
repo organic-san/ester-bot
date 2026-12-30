@@ -2,6 +2,7 @@ const Discord = require('discord.js');
 const DCAccess = require('./discordAccess.js');
 
 const DB = require('./database.js');
+const Stats = require('./stats.js');
 const { levelUpCalc, avgLevelPoint, messageCooldown } = require('./textModule.js');
 require('dotenv').config();
 
@@ -205,6 +206,17 @@ module.exports = class User {
     }
 
     /**
+     * 記錄升等通知是否送達，發送失敗不影響後續流程
+     * @param {Promise<any>} sending
+     */
+    #trackLevelUpNotice(sending) {
+        sending.then(
+            () => Stats.track(this.#guildId, 'trigger', 'level-up'),
+            () => Stats.track(this.#guildId, 'error', 'level-up')
+        );
+    }
+
+    /**
      * 增加經驗值
      * @param {number} expIncrease - 增加的經驗值
      * @param {Discord.Channel} channel - 訊息所在的頻道
@@ -282,31 +294,31 @@ module.exports = class User {
         //發送升等訊息
         switch (levelsReact) {
             case "MessageChannel":
-                channel.send({
+                this.#trackLevelUpNotice(channel.send({
                     content: `<@${this.#userId}> 升級到 **${levels}** 等了！${roleMentionText}`,
                     allowedMentions: { users: [this.#userId], roles: [] }
-                }).catch(() => { });
+                }));
                 break;
 
             case "SpecifyChannel":
                 if (levelsReactChannel) {
                     const ch = DCAccess.getChannel(levelsReactChannel);
-                    ch?.send({
+                    this.#trackLevelUpNotice(ch ? ch.send({
                         content: `<@${this.#userId}> 升級到 **${levels}** 等了！${roleMentionText}`,
                         allowedMentions: { users: [this.#userId], roles: [] }
-                    }).catch(() => { });
+                    }) : Promise.reject(new Error('頻道不存在')));
                 }
                 break;
 
             case 'DMChannel':
                 if (dm) {
-                    (async () => {
+                    this.#trackLevelUpNotice((async () => {
                         const user = await DCAccess.getUser(this.#userId);
-                        user.send(`您在 **${channel.guild.name}** 的等級提升到 **${levels}** 等了！${roleNameText}`).catch(() => { })
+                        await user.send(`您在 **${channel.guild.name}** 的等級提升到 **${levels}** 等了！${roleNameText}`);
                         if (levels === 1) {
                             user.send(`在 **${channel.guild.name}** 輸入 \`/levels no-dm\` 可以關閉該伺服器的私訊升等訊息。`).catch(() => { })
                         }
-                    })().catch(() => { });
+                    })());
                 }
                 break;
 

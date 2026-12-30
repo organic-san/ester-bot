@@ -36,17 +36,19 @@ module.exports = function createUsageReport({ days, isExternalOnly }) {
     const since = Stats.dayOf(now - (days - 1) * DAY);
     const activeSince = localISOTime(now - days * DAY);
 
+    // 等級系統預設開啟，升等通知不代表有主動使用，因此獨立計算、不影響狀態
     const guilds = db.prepare(`
         SELECT m.id, m.name, m.recordAt, r.relation,
             COALESCE(u.config, 0) AS config, COALESCE(u.use, 0) AS use, COALESCE(u.trigger, 0) AS trigger,
-            COALESCE(u.message, 0) AS message, COALESCE(u.speaker, 0) AS speaker
+            COALESCE(u.levelUp, 0) AS levelUp, COALESCE(u.message, 0) AS message, COALESCE(u.speaker, 0) AS speaker
         FROM ${process.env.MAINTABLE} m
         LEFT JOIN guild_relation r ON r.guildId = m.id
         LEFT JOIN (
             SELECT guildId,
                 SUM(CASE WHEN kind = 'config' THEN count END) AS config,
                 SUM(CASE WHEN kind = 'use' THEN count END) AS use,
-                SUM(CASE WHEN kind = 'trigger' THEN count END) AS trigger,
+                SUM(CASE WHEN kind = 'trigger' AND metric <> 'level-up' THEN count END) AS trigger,
+                SUM(CASE WHEN kind = 'trigger' AND metric = 'level-up' THEN count END) AS levelUp,
                 SUM(CASE WHEN metric = 'message' THEN count END) AS message,
                 MAX(CASE WHEN metric = 'speaker' THEN count END) AS speaker
             FROM usage_daily WHERE estimated IN (0, 1) AND day >= ? GROUP BY guildId
@@ -80,6 +82,14 @@ module.exports = function createUsageReport({ days, isExternalOnly }) {
         )
     `).all(since);
 
+    const setup = db.prepare(`
+        SELECT
+            COUNT(DISTINCT CASE WHEN metric = 'guild-join' THEN guildId END) AS joined,
+            COUNT(DISTINCT CASE WHEN metric = 'setup-sent' THEN guildId END) AS sent,
+            COUNT(DISTINCT CASE WHEN metric LIKE 'setup/%' THEN guildId END) AS used
+        FROM usage_daily WHERE estimated = 0 AND day >= ?
+    `).get(since);
+
     const countBy = (key, value) => guilds.filter(guild => guild[key] === value).length;
     const lines = [
         `**使用統計** 近 ${days} 天${isExternalOnly ? '（只看外部伺服器）' : ''}`,
@@ -89,6 +99,7 @@ module.exports = function createUsageReport({ days, isExternalOnly }) {
     if (!isExternalOnly) {
         lines.push(`我擁有的 ${countBy('relation', 'owner')}｜我加入的 ${countBy('relation', 'member')}` +
             `｜外部 ${countBy('relation', 'external')}｜尚未確認 ${countBy('relation', null)}`);
+        lines.push(`新加入 ${setup.joined}｜收到初始通知 ${setup.sent}｜用按鈕設定過 ${setup.used}`);
     }
 
     for (const [kind, kindName] of Object.entries(KIND_NAMES)) {
@@ -111,10 +122,10 @@ module.exports = function createUsageReport({ days, isExternalOnly }) {
     }
 
     const csvRows = [
-        ['伺服器', 'ID', '關係', '狀態', '設定', '使用', '觸發', '訊息', '單日最多發言人數', '最後活動'],
+        ['伺服器', 'ID', '關係', '狀態', '設定', '使用', '觸發', '升等通知', '訊息', '單日最多發言人數', '最後活動'],
         ...guilds.map(guild => [
             guild.name, `ID ${guild.id}`, RELATION_NAMES[guild.relation] ?? '尚未確認', guild.status,
-            guild.config, guild.use, guild.trigger, guild.message, guild.speaker, guild.recordAt
+            guild.config, guild.use, guild.trigger, guild.levelUp, guild.message, guild.speaker, guild.recordAt
         ])
     ];
 

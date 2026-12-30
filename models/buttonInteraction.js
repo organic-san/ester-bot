@@ -1,6 +1,8 @@
 const Discord = require('discord.js');
 
 const DCAccess = require('../class/discordAccess');
+const GuildDataMap = require('../class/guildDataMap');
+const { handleSetupButton } = require('../class/setupPanel');
 const wordleCommand = require('../commands/wordle.js');
 
 DCAccess.on(Discord.Events.InteractionCreate,
@@ -44,6 +46,12 @@ DCAccess.on(Discord.Events.InteractionCreate,
                 const result = Math.floor(Math.random() * options.length);
                 interaction.reply(`${interaction.user}\n${options.length}個選項: [${options.join(', ')}] => ${options[result]}`);
             }
+        }
+
+        // 處理初始通知的設定按鈕
+        if(buttonInfo[0] === 'setup') {
+            const guildData = new GuildDataMap().get(interaction.guild.id);
+            return handleSetupButton(interaction, guildData, buttonInfo[1], buttonInfo[2]);
         }
 
         // 處理 wordle 指令

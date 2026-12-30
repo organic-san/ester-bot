@@ -112,6 +112,10 @@ module.exports = class GuildData {
 
     // 地震資訊相關
 
+    getEarthquakeAnnounceLevel() {
+        return db.prepare(`SELECT earthquakeAnnounceLevel FROM ${process.env.MAINTABLE} WHERE id = ?`).get(this.#guildId).earthquakeAnnounceLevel;
+    }
+
     setEarthquakeAnnounceLevel(level) {
         db.prepare(`UPDATE ${process.env.MAINTABLE} SET earthquakeAnnounceLevel = ? WHERE id = ?`).run(level, this.#guildId);
     }

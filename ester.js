@@ -5,6 +5,7 @@ const GuildDataMap = require('./class/guildDataMap');
 const Record = require('./class/record');
 const DB = require('./class/database');
 const Stats = require('./class/stats');
+const { sendSetupPanel } = require('./class/setupPanel');
 const { restoreTimers } = require('./commands/timer');
 
 const fs = require('fs');
@@ -176,10 +177,9 @@ client.on(Discord.Events.GuildCreate, guild => {
     const announceMsg = `活動觸發: 機器人加入新伺服器: ${guild.name} (${guild.id})`;
     DCAccess.log(announceMsg);
 
-    guildDataMap.get(guild.id).update();
-
-    const l = client.user.tag;
-    guild.systemChannel?.send(`歡迎使用${l}！使用斜線指令(/help)來查詢我的功能！`).catch(err => console.log(err))
+    const guildData = guildDataMap.get(guild.id);
+    guildData.update();
+    sendSetupPanel(guild, guildData);
 });
 
 client.on(Discord.Events.GuildDelete, guild => {
