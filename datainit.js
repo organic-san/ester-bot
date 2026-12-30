@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 require('dotenv').config();
 const Database = require('better-sqlite3');
+const Stats = require('./class/stats');
 
 const requiredEnvVars = [
     'DATABASE_URL',
@@ -133,6 +134,8 @@ db.prepare(`
     CREATE INDEX IF NOT EXISTS idx_level_role_guild_level
     ON ${process.env.LEVELROLETABLE} (guildId, level)
 `).run();
+
+Stats.createTables(db);
 
 // ====================================================================================================
 // Record table

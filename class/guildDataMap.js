@@ -2,6 +2,7 @@ const Discord = require('discord.js');
 const DB = require('./database.js');
 const GuildData = require('./guildData.js');
 const DCAccess = require('./discordAccess.js');
+const Stats = require('./stats.js');
 const fs = require('fs');
 require('dotenv').config();
 
@@ -73,6 +74,7 @@ module.exports = class GuildDataMap {
                 if (!channel) return;
                 if (!DCAccess.permissionsCheck(channel, Discord.PermissionsBitField.Flags.SendMessages)) return;
                 channel.send({ embeds: [infoEmbed] }).catch(err => console.log(err));
+                Stats.track(channel.guildId, 'trigger', 'earthquake');
             }
         });
     }

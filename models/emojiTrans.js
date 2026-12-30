@@ -2,6 +2,7 @@ const DCAccess = require('../class/discordAccess');
 const Discord = require('discord.js');
 const GuildDataMap = require('../class/guildDataMap');
 const Record = require('../class/record');
+const Stats = require('../class/stats');
 
 const { getOrCreateWebhook } = require('../class/webhookManager');
 const guildDataMap = new GuildDataMap();
@@ -47,6 +48,7 @@ DCAccess.on(Discord.Events.MessageCreate,
         if (!isEmojiChanged) return;
         console.log("功能執行: 表情符號轉換");
         Record.increase("emojiTransCount");
+        Stats.track(msg.guild.id, 'trigger', 'emoji-trans');
         let words = [];
         for (let i = 0; i < notEmoji.length * 2 - 1; i++)
             i % 2 ? words.push(isEmoji[(i - 1) / 2]) : words.push(notEmoji[i / 2]);

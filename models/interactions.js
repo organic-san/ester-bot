@@ -2,6 +2,7 @@ const Discord = require('discord.js');
 
 const DCAccess = require('../class/discordAccess');
 const Record = require('../class/record');
+const Stats = require('../class/stats');
 const textModule = require('../class/textModule');
 
 DCAccess.on(Discord.Events.InteractionCreate,
@@ -35,12 +36,14 @@ DCAccess.on(Discord.Events.InteractionCreate,
         // 讀取指令ID，過濾無法執行(沒有檔案)的指令
         const command = DCAccess.getCommand(interaction.commandName);
         if (!command) return;
+        Stats.track(interaction.guild.id, Stats.commandKind(commandName), commandName);
 
         // 斜線指令處理
         try {
             if (command.tag === "interaction") await command.execute(interaction);
         } catch (error) {
             console.error(error);
+            Stats.track(interaction.guild.id, 'error', commandName);
             const errmsg = textModule.createErrorLog(error, commandName);
             DCAccess.log(`<@${process.env.OWNER1ID}>，斜線指令發生意外錯誤: ` + error, errmsg);
             try {

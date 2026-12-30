@@ -3,6 +3,8 @@ const Discord = require('discord.js');
 const DCAccess = require('../class/discordAccess');
 const GuildDataMap = require('../class/guildDataMap');
 const DB = require('../class/database');
+const Stats = require('../class/stats');
+const createUsageReport = require('../class/usageReport');
 
 const prefix = require('../JSONHome/prefix.json');
 
@@ -334,8 +336,21 @@ DCAccess.on(Discord.Events.MessageCreate,
                             }
                             break;
 
+                        // 使用統計，用法: usage [天數] [ext]
+                        case 'usage': {
+                            const days = word.slice(1).map(Number).find(value => Number.isInteger(value) && value > 0) ?? Stats.ACTIVE_DAYS;
+                            const { text, csv } = createUsageReport({ days, isExternalOnly: word.includes('ext') });
+                            msg.channel.send({
+                                content: text,
+                                files: [new Discord.AttachmentBuilder(Buffer.from(csv), { name: 'guild-usage.csv' })],
+                                allowedMentions: { parse: [] }
+                            });
+                            break;
+                        }
+
                         case 'close':
                         case 'restart':
+                            Stats.flush();
                             DB.closeConnection();
                             process.exit(0);
                             break;
@@ -358,6 +373,7 @@ DCAccess.on(Discord.Events.MessageCreate,
                                 `\`cmdupdate\` - update guild commands\n` +
                                 `\`cmdupdateg\` - update global commands\n` +
                                 `\`iuse\` - show command usage\n` +
+                                `\`usage [days] [ext]\` - show daily usage stats, ext for external guilds only\n` +
                                 `\`close\` - close the bot`
                             );
                             setTimeout(() => remindmessaged.delete(), 5 * 1000);

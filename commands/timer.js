@@ -1,5 +1,6 @@
 const Discord = require('discord.js');
 const TimerDB = require('../class/timer');
+const Stats = require('../class/stats');
 
 // 儲存記憶體中運行中的 setTimeout handle (key: timerId, value: timeoutHandle)
 const activeTimeouts = new Map();
@@ -228,6 +229,7 @@ function scheduleTimer(client, timerData) {
 
         client.channels.fetch(timerData.channelId).then(channel => {
             if (!channel) return;
+            Stats.track(channel.guildId, 'trigger', 'timer');
             const userMention = `<@${timerData.userId}>`;
             if (!timerData.message) {
                 channel.send(`叮叮叮！${userMention}，倒數 ${timerData.displayTime} 結束！`);

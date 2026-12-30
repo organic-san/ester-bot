@@ -4,6 +4,7 @@ const textCommand = require('./class/textModule');
 const GuildDataMap = require('./class/guildDataMap');
 const Record = require('./class/record');
 const DB = require('./class/database');
+const Stats = require('./class/stats');
 const { restoreTimers } = require('./commands/timer');
 
 const fs = require('fs');
@@ -31,6 +32,7 @@ for (const file of subsys) {
     if (mod && mod.earthquakeInterval) {
         intervals.push(mod.earthquakeInterval);
     }
+    if (mod?.intervals) intervals.push(...mod.intervals);
 }
 
 let isready = false;
@@ -131,6 +133,7 @@ client.on(Discord.Events.MessageCreate, async msg => {
     Record.increase("messageCount");
     if (!msg.member.user) return;
     if (msg.member.user.bot) return;
+    Stats.trackMessage(msg.guild.id, msg.author.id);
 
     // 等級更新
     const guildUser = await guildData.getUser(msg.author.id);
@@ -145,6 +148,7 @@ client.on(Discord.Events.MessageCreate, async msg => {
 client.on(Discord.Events.GuildMemberAdd, async member => {
     if (!isready) return;
     Record.increase("user_join");
+    Stats.track(member.guild.id, 'activity', 'member-join');
 
     const guild = guildDataMap.get(member.guild.id);
     const user = (await guild?.getUser(member.id));
@@ -157,6 +161,7 @@ client.on(Discord.Events.GuildMemberRemove, async member => {
     if (!isready) return;
     Record.increase("user_leave");
     if (member.id === client.user.id) return;
+    Stats.track(member.guild.id, 'activity', 'member-leave');
 
     const guild = guildDataMap.get(member.guild.id);
     const user = (await guild?.getUser(member.id));
@@ -170,6 +175,7 @@ client.on(Discord.Events.GuildMemberRemove, async member => {
 client.on(Discord.Events.GuildCreate, guild => {
     if (!isready) return;
     Record.increase("bot_join");
+    Stats.track(guild.id, 'activity', 'guild-join');
 
     const announceMsg = `活動觸發: 機器人加入新伺服器: ${guild.name} (${guild.id})`;
     DCAccess.log(announceMsg);
@@ -183,6 +189,7 @@ client.on(Discord.Events.GuildCreate, guild => {
 client.on(Discord.Events.GuildDelete, guild => {
     if (!isready) return;
     Record.increase("bot_leave");
+    Stats.track(guild.id, 'activity', 'guild-leave');
 
     const announceMsg = `活動觸發: 機器人被伺服器踢出: ${guild.name} (${guild.id})`;
     DCAccess.log(announceMsg);
@@ -202,6 +209,7 @@ process.on('unhandledRejection', error => {
 const shotdown = (signal) => {
     console.log(`signal: ${signal} 關閉系統`);
     intervals.forEach(id => clearInterval(id));
+    Stats.flush();
     guildDataMap.cleanup();
     try { DB.closeConnection(); } catch (e) { }
     DCAccess.destroy();

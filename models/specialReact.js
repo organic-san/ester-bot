@@ -1,6 +1,7 @@
 const DCAccess = require('../class/discordAccess');
 const Discord = require('discord.js');
 const Record = require('../class/record');
+const Stats = require('../class/stats');
 const GuildDataMap = require('../class/guildDataMap');
 
 DCAccess.on(Discord.Events.MessageCreate,
@@ -112,6 +113,7 @@ DCAccess.on(Discord.Events.MessageCreate,
             msg.reply(text).catch(() => { });
             console.log("快樂光線！")
             Record.increase("happyBeamCount");
+            Stats.track(msg.guild.id, 'trigger', 'happy-beam');
         }
 
         const guild = (new GuildDataMap()).get(msg.guild.id);
@@ -121,4 +123,5 @@ DCAccess.on(Discord.Events.MessageCreate,
         msg.channel.send(reaction);
         console.log("自動回覆觸發");
         Record.increase("autoReplyCount");
+        Stats.track(msg.guild.id, 'trigger', 'auto-reply');
     });

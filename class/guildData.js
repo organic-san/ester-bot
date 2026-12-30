@@ -5,6 +5,7 @@ const axios = require('axios');
 
 const DB = require('./database.js');
 const User = require('./guildUser.js');
+const Stats = require('./stats.js');
 const { localISOTimeNow } = require('./textModule.js');
 require('dotenv').config();
 
@@ -401,6 +402,7 @@ module.exports = class GuildData {
             content: msg,
             files: [attachment]
         });
+        Stats.track(this.#guildId, 'trigger', 'welcome-message');
 
         DCAccess.log(`歡迎訊息: ${guild.name} (${guild.id}) - ${user.tag} (${user.id})`);
     }
@@ -426,6 +428,7 @@ module.exports = class GuildData {
             !DCAccess.permissionsCheck(channel, Discord.PermissionsBitField.Flags.ViewChannel)) return;
 
         const guild = DCAccess.getGuild(this.#guildId);
+        Stats.track(this.#guildId, 'trigger', 'leave-message');
         if (!leaveMessageContent) return channel.send(`**${user.tag}** 已遠離我們而去。`);
         const msg = leaveMessageContent
             .replace(/<user>/g, `**${user.tag}**`)
@@ -537,6 +540,7 @@ module.exports = class GuildData {
      */
     static purge(guildId) {
         User.clearLevelRoleVersion(guildId);
+        Stats.anonymizeGuild(guildId);
 
         const row = db.prepare(`SELECT name FROM ${process.env.MAINTABLE} WHERE id = ?`).get(guildId);
         if (!row) return undefined;
