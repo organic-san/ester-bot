@@ -519,36 +519,34 @@ module.exports = class GuildData {
             .run(guild.name, localISOTimeNow(), this.#guildId);
     }
 
-    delete() {
+    /**
+     * 釋放快取物件持有的計時器與成員快取，不影響資料庫
+     */
+    dispose() {
         if (this.#userCleanupTimer) {
             clearInterval(this.#userCleanupTimer);
             this.#userCleanupTimer = null;
         }
         this.#userList.clear();
-        User.clearLevelRoleVersion(this.#guildId);
+    }
 
-        const { count, name } = db.prepare(`SELECT COUNT(*) as count, name FROM ${process.env.MAINTABLE} WHERE id = ?`).get(this.#guildId);
-        if (count === 0) return;
+    /**
+     * 從資料庫刪除伺服器的所有資料，伺服器不需要在快取中
+     * @param {string} guildId
+     * @returns {string | undefined} 被刪除的伺服器名稱，沒有資料時為 undefined
+     */
+    static purge(guildId) {
+        User.clearLevelRoleVersion(guildId);
 
-        db.prepare(`
-            DELETE FROM ${process.env.USERTABLE}
-            WHERE guildId = ?
-        `).run(this.#guildId);
+        const row = db.prepare(`SELECT name FROM ${process.env.MAINTABLE} WHERE id = ?`).get(guildId);
+        if (!row) return undefined;
 
-        db.prepare(`
-            DELETE FROM ${process.env.REACTIONTABLE}
-            WHERE guildId = ?
-        `).run(this.#guildId);
-
-        db.prepare(`
-            DELETE FROM ${process.env.LEVELROLETABLE}
-            WHERE guildId = ?
-        `).run(this.#guildId);
-
-        db.prepare(`
-            DELETE FROM ${process.env.MAINTABLE}
-            WHERE id = ?
-        `).run(this.#guildId);
-        DCAccess.log(`資料庫移除: 刪除伺服器: **${name}** (${this.#guildId})`);
+        db.transaction(() => {
+            for (const table of [process.env.USERTABLE, process.env.REACTIONTABLE, process.env.LEVELROLETABLE]) {
+                db.prepare(`DELETE FROM ${table} WHERE guildId = ?`).run(guildId);
+            }
+            db.prepare(`DELETE FROM ${process.env.MAINTABLE} WHERE id = ?`).run(guildId);
+        })();
+        return row.name ?? "";
     }
 }

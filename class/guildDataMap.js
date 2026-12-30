@@ -50,6 +50,7 @@ module.exports = class GuildDataMap {
         const now = Date.now();
         for (const [guildId, entry] of GuildDataMap.#GuildList) {
             if (now - entry.lastAccess > GUILD_CACHE_TTL) {
+                entry.guild.dispose();
                 GuildDataMap.#GuildList.delete(guildId);
             }
         }
@@ -76,12 +77,15 @@ module.exports = class GuildDataMap {
         });
     }
 
+    /**
+     * @returns {Promise<void>}
+     */
     backup() {
         const db = DB.getConnection();
         let paused = false;
         DCAccess.log('資料庫備份: 處理開始');
         const filename = `data/backups/backup-${Date.now()}.db`;
-        db.backup(filename, {
+        return db.backup(filename, {
             progress({ totalPages: t, remainingPages: r }) {
                 console.log(`progress: ${((t - r) / t * 100).toFixed(1)}%`);
                 return paused ? 0 : 200;
@@ -109,14 +113,42 @@ module.exports = class GuildDataMap {
     }
 
     /**
-     * 
-     * @param {string} guildId 
+     * 移除伺服器的快取與資料庫資料
+     * @param {string} guildId
      */
     remove(guildId) {
-        const cached = GuildDataMap.#GuildList.get(guildId);
-        if (!cached) return;
-        cached.guild.delete();
+        const name = GuildDataMap.#purge(guildId);
+        if (name === undefined) return;
+        DCAccess.log(`資料庫移除: 刪除伺服器: **${name}** (${guildId})`);
+    }
+
+    static #purge(guildId) {
+        GuildDataMap.#GuildList.get(guildId)?.guild.dispose();
         GuildDataMap.#GuildList.delete(guildId);
+        return GuildData.purge(guildId);
+    }
+
+    /**
+     * 找出資料庫仍有資料、但機器人已不在其中的伺服器
+     * @returns {Array<{id: string, name: string, recordAt: string}> | undefined} 連線未就緒、無法判斷時為 undefined
+     */
+    findLeftGuilds() {
+        if (!DCAccess.isReady()) return undefined;
+        return DB.getConnection()
+            .prepare(`SELECT id, name, recordAt FROM ${process.env.MAINTABLE} ORDER BY recordAt DESC`)
+            .all()
+            .filter(guild => !DCAccess.getGuild(guild.id));
+    }
+
+    /**
+     * 刪除 findLeftGuilds 找到的所有伺服器資料
+     * @returns {number} 刪除的伺服器數量
+     */
+    clearLeftGuilds() {
+        const leftGuilds = this.findLeftGuilds() ?? [];
+        leftGuilds.forEach(guild => GuildDataMap.#purge(guild.id));
+        DCAccess.log(`資料庫移除: 清除已離開的伺服器: ${leftGuilds.length} 個`);
+        return leftGuilds.length;
     }
 
     /**

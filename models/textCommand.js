@@ -178,7 +178,34 @@ DCAccess.on(Discord.Events.MessageCreate,
                         case 'clearbackup':
                             guildDataMap.clearBackup();
                             break;
-                        
+
+                        // 已離開但資料仍留在資料庫的伺服器
+                        case 'leftcount': {
+                            const left = guildDataMap.findLeftGuilds();
+                            if (!left) {
+                                msg.channel.send("連線尚未就緒，無法判斷。");
+                                break;
+                            }
+                            const preview = left.slice(0, 10).map(g => `${g.name} (${g.id}) - ${g.recordAt}`).join('\n');
+                            msg.channel.send(`已離開但仍有資料的伺服器: ${left.length} 個\n${preview}`);
+                            break;
+                        }
+
+                        case 'clearleft': {
+                            if (!guildDataMap.findLeftGuilds()?.length) {
+                                msg.channel.send("沒有需要清除的伺服器，或連線尚未就緒。");
+                                break;
+                            }
+                            try {
+                                await guildDataMap.backup();
+                            } catch (err) {
+                                msg.channel.send(`備份失敗，已取消清除: ${err.message}`);
+                                break;
+                            }
+                            msg.channel.send(`已清除 ${guildDataMap.clearLeftGuilds()} 個伺服器的資料。`);
+                            break;
+                        }
+
                         case 'bckcount':
                             const backupPath = './data/backups';
                             if (!fs.existsSync(backupPath)) {
@@ -324,6 +351,8 @@ DCAccess.on(Discord.Events.MessageCreate,
                                 `\`backup\` - backup database\n` +
                                 `\`clearbackup\` - remove backup over 7 days\n` +
                                 `\`bckcount\` - show backup count and size\n` +
+                                `\`leftcount\` - show guilds left but still in database\n` +
+                                `\`clearleft\` - backup, then remove data of left guilds\n` +
                                 `\`pull\` - git pull\n` +
                                 `\`dbupdate\` - update database\n` +
                                 `\`cmdupdate\` - update guild commands\n` +

@@ -58,6 +58,14 @@ module.exports = {
         client.on(event, callback);
     },
 
+    /**
+     * 所有分片是否都已連線完成；未完成時伺服器快取不完整
+     * @returns {boolean}
+     */
+    isReady() {
+        return client?.isReady() ?? false;
+    },
+
     setCommand(command) {
         if (!command) throw new Error("DiscordAcccess.setCommand Error: command must be provided.");
         if (!command.data) throw new Error("DiscordAcccess.setCommand Error: command.data must be provided.");
